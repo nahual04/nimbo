@@ -1,0 +1,52 @@
+{
+  "expo": {
+    "name": "Nimbo",
+    "slug": "nimbo",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.nimbo.calendario"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#6C4DF2",
+        "foregroundImage": "./assets/android-icon-foreground.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "package": "com.nimbo.calendario"
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "lang": "es",
+      "name": "Nimbo"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#F3EEE3",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#6C4DF2",
+          "defaultChannel": "nimbo"
+        }
+      ]
+    ],
+    "scheme": "nimbo",
+    "backgroundColor": "#F3EEE3",
+    "experiments": {
+      "baseUrl": "/nimbo"
+    }
+  }
+}
