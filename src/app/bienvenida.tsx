@@ -21,20 +21,27 @@ const PASOS = [
 export default function Bienvenida() {
   const { estado, cambiar } = useEstado();
   const [paso, setPaso] = useState(-1);
+  const [alto, setAlto] = useState(0);
   const m = useMargen();
+  // En pantallas bajas los círculos taparían el logo: se muestra solo.
+  const amplia = alto > 470;
 
   if (paso < 0) return (
-    <View style={{ flex: 1, backgroundColor: C.violeta }}>
-      <View style={[x.portada, { paddingTop: m.top + 24 }]}>
-        <View style={[x.mancha, { backgroundColor: C.rojo, width: 170, height: 170, top: '9%', left: -34 }]} />
-        <View style={[x.mancha, { backgroundColor: C.lima, width: 170, height: 170, top: '7%', right: -40 }]} />
-        <View style={[x.mancha, { backgroundColor: C.bosque, width: 150, height: 150, bottom: 0, right: 12 }]} />
-        <View style={[x.mancha, { backgroundColor: C.rosa, width: 140, height: 140, bottom: '3%', left: 6 }]} />
-        <View style={{ position: 'absolute', top: '13.5%', left: '7%' }}><Arte tema="musica" s={92} /></View>
-        <View style={{ position: 'absolute', top: '11%', right: '9%' }}><Arte tema="series" s={78} /></View>
-        <View style={{ position: 'absolute', bottom: '6%', right: '10%' }}><Arte tema="deportes" s={76} /></View>
-        <View style={{ position: 'absolute', bottom: '7%', left: '9%' }}><Arte tema="peliculas" s={82} /></View>
-        <Nimbo s={270} />
+    <View style={{ flex: 1, backgroundColor: C.sol }}>
+      <View onLayout={(ev) => setAlto(ev.nativeEvent.layout.height)} style={[x.portada, { paddingTop: m.top + (amplia ? 24 : 0) }]}>
+        {amplia && (
+          <>
+            <View style={[x.mancha, { backgroundColor: C.rojo, width: 170, height: 170, top: '9%', left: -34 }]} />
+            <View style={[x.mancha, { backgroundColor: C.lima, width: 170, height: 170, top: '7%', right: -40 }]} />
+            <View style={[x.mancha, { backgroundColor: C.bosque, width: 150, height: 150, bottom: 0, right: 12 }]} />
+            <View style={[x.mancha, { backgroundColor: C.rosa, width: 140, height: 140, bottom: '3%', left: 6 }]} />
+            <View style={{ position: 'absolute', top: '13.5%', left: '7%' }}><Arte tema="musica" s={92} /></View>
+            <View style={{ position: 'absolute', top: '11%', right: '9%' }}><Arte tema="series" s={78} /></View>
+            <View style={{ position: 'absolute', bottom: '6%', right: '10%' }}><Arte tema="deportes" s={76} /></View>
+            <View style={{ position: 'absolute', bottom: '7%', left: '9%' }}><Arte tema="peliculas" s={82} /></View>
+          </>
+        )}
+        {alto > 0 && <Nimbo s={Math.min(270, (alto - m.top) * 0.8)} />}
       </View>
       <View style={[x.hoja, { paddingBottom: m.bottom + 18 }]}>
         <T s={64} p="s" accessibilityRole="header">Nimbo</T>

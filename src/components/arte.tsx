@@ -142,16 +142,15 @@ export const Arte = ({ tema, s = 120 }: { tema: TemaId; s?: number }) => (
   <Svg width={s} height={s} viewBox="0 0 120 120">{DIBUJOS[tema]}</Svg>
 );
 
-/** Nimbo: una nube con su aureola. */
+/** Nimbo: una nube que es también un globo de voz. Es el logo de la app. */
 export const Nimbo = ({ s = 200 }: { s?: number }) => (
-  <Svg width={s} height={s * 0.86} viewBox="0 0 200 172">
-    <Ellipse cx={104} cy={24} rx={46} ry={14} fill="none" stroke={C.sol} strokeWidth={11} />
-    <G fill={C.papel}>
-      <Circle cx={54} cy={112} r={42} /><Circle cx={104} cy={86} r={50} /><Circle cx={152} cy={116} r={38} /><Rect x={54} y={104} width={98} height={50} />
+  <Svg width={s} height={(s * 328) / 382} viewBox="67 109 382 328">
+    <G fill={K}>
+      <Circle cx={150} cy={278} r={82} /><Circle cx={246} cy={214} r={104} /><Circle cx={356} cy={268} r={92} /><Rect x={150} y={250} width={206} height={110} />
+      <Path d="M168 340v89q0 12 11 6l98-80z" />
     </G>
-    <Circle cx={88} cy={98} r={6.5} fill={K} /><Circle cx={124} cy={98} r={6.5} fill={K} />
-    <Path d="M94 114q12 15 24 0z" fill={K} stroke={K} strokeWidth={4} strokeLinejoin="round" />
-    <Circle cx={74} cy={112} r={7} fill={C.rosa} /><Circle cx={138} cy={112} r={7} fill={C.rosa} />
+    <Circle cx={212} cy={240} r={17} fill={P} /><Circle cx={300} cy={240} r={17} fill={P} />
+    <Path d="M222 284q34 40 68 0z" fill={C.rosa} stroke={C.rosa} strokeWidth={12} strokeLinejoin="round" />
   </Svg>
 );
 
