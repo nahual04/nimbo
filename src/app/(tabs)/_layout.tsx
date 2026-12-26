@@ -9,7 +9,8 @@ export default function Pestanas() {
   const m = useMargen();
   return (
     <Tabs>
-      <TabSlot />
+      {/* Sin esto la pestaña crece con su contenido y en la web no hay nada que desplazar */}
+      <TabSlot style={{ flex: 1 }} />
       <TabList style={[x.barra, { bottom: Math.max(m.bottom, 14) }]}>
         <TabTrigger name="hoy" href="/" asChild><Pestana icono={Sun} texto="Hoy" /></TabTrigger>
         <TabTrigger name="calendario" href="/calendario" asChild><Pestana icono={CalendarDays} texto="Calendario" /></TabTrigger>
