@@ -10,7 +10,7 @@ import { Platform } from 'react-native';
 import { escucharAvisos } from '@/lib/avisos';
 import { ProveedorEstado, useEstado } from '@/lib/estado';
 import { C } from '@/lib/tema';
-import { hablar } from '@/lib/voz';
+import { hablar, preparar } from '@/lib/voz';
 
 SplashScreen.preventAutoHideAsync();
 if (Platform.OS === 'web' && !__DEV__ && 'serviceWorker' in navigator) {
@@ -49,6 +49,13 @@ function Navegacion() {
         else if (d.evento) router.push({ pathname: '/contador', params: { id: d.evento } });
       },
     );
+  }, [estado.listo]);
+
+  // Si la voz ya está descargada se abre de fondo, para que el primer toque responda rápido.
+  useEffect(() => {
+    if (!estado.listo) return;
+    const t = setTimeout(() => preparar(actual.current.voz), 1200);
+    return () => clearTimeout(t);
   }, [estado.listo]);
 
   return (

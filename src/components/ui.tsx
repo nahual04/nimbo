@@ -1,11 +1,12 @@
 import * as Haptics from 'expo-haptics';
 import { Square, Volume2, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, ActivityIndicator, Animated, Easing, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import Svg, { Circle } from 'react-native-svg';
 import { useMargen } from '@/lib/margen';
 import { useEstado } from '@/lib/estado';
 import { C } from '@/lib/tema';
-import { callar, hablar, useFalloVoz, useHablando } from '@/lib/voz';
+import { adelantar, callar, hablar, useAvance, useDescarga, useFalloVoz, useFase } from '@/lib/voz';
 
 const PESOS = { r: 'Outfit_400Regular', m: 'Outfit_500Medium', s: 'Outfit_600SemiBold' } as const;
 
@@ -89,17 +90,61 @@ function Ondas({ color }: { color: string }) {
   );
 }
 
+/** Aro que se va llenando alrededor de un botón redondo. Mientras carga, un tramo gira. */
+export function AnilloAvance({ s, color, avance, esperando }: { s: number; color: string; avance: number; esperando?: boolean }) {
+  const [giro] = useState(() => new Animated.Value(0));
+  useEffect(() => {
+    if (!esperando) return;
+    giro.setValue(0);
+    const a = Animated.loop(Animated.timing(giro, { toValue: 1, duration: 900, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }));
+    a.start();
+    return () => a.stop();
+  }, [giro, esperando]);
+  const g = 4, r = (s - g) / 2, vuelta = 2 * Math.PI * r;
+  const lleno = esperando ? 0.22 : Math.max(0.001, Math.min(1, avance));
+  return (
+    <Animated.View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, width: s, height: s, transform: [{ rotate: esperando ? giro.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) : '0deg' }] }}>
+      <Svg width={s} height={s}>
+        <Circle cx={s / 2} cy={s / 2} r={r} fill="none" stroke={color} strokeOpacity={0.22} strokeWidth={g} />
+        <Circle cx={s / 2} cy={s / 2} r={r} fill="none" stroke={color} strokeWidth={g} strokeLinecap="round" strokeDasharray={`${vuelta * lleno} ${vuelta}`} transform={`rotate(-90 ${s / 2} ${s / 2})`} />
+      </Svg>
+    </Animated.View>
+  );
+}
+
+function AvanceVoz({ texto, color }: { texto: string; color: string }) {
+  const fase = useFase(texto);
+  const avance = useAvance(texto);
+  const { estado } = useEstado();
+  const descarga = useDescarga(estado.voz.id);
+  if (!fase) return null;
+  // Mientras se descarga la voz, el aro muestra esa descarga.
+  return <AnilloAvance s={48} color={color} avance={fase === 'espera' && descarga !== null ? descarga / 100 : avance} esperando={fase === 'espera' && descarga === null} />;
+}
+
 /** Botón de escuchar; mientras suena se convierte en «Detener». */
 export function Escuchar({ texto, compacto, fondo = C.tinta, color = '#FFFFFF' }: { texto: string; compacto?: boolean; fondo?: string; color?: string }) {
   const { estado } = useEstado();
-  const sonando = useHablando() === texto;
+  const fase = useFase(texto);
   const fallo = useFalloVoz() === texto;
-  const accion = () => { if (sonando) callar(); else hablar(texto, estado.voz); };
-  if (compacto) return <Redondo icono={sonando ? Square : Volume2} etiqueta={sonando ? 'Detener' : 'Escuchar'} onPress={accion} fondo={fondo} color={color} />;
+  const descarga = useDescarga(estado.voz.id);
+  const accion = () => { if (fase) callar(); else hablar(texto, estado.voz); };
+  useEffect(() => {
+    if (compacto) return;
+    // El dato principal se deja calculado: así suena nada más tocar.
+    const t = setTimeout(() => adelantar(texto, estado.voz), 900);
+    return () => clearTimeout(t);
+  }, [compacto, texto, estado.voz]);
+  if (compacto) return (
+    <Tocable accessibilityLabel={fase ? 'Detener' : 'Escuchar'} onPress={accion} style={[e.redondo, { backgroundColor: fondo }]}>
+      {fase ? <Square size={16} color={color} fill={color} /> : <Volume2 size={21} color={color} strokeWidth={1.9} />}
+      <AvanceVoz texto={texto} color={color} />
+    </Tocable>
+  );
   return (
     <Tocable onPress={accion} style={[e.boton, { backgroundColor: fondo, paddingHorizontal: 22 }]}>
-      {sonando ? <Ondas color={color} /> : <Volume2 size={20} color={color} strokeWidth={2} />}
-      <T s={17} p="m" c={color}>{sonando ? 'Detener' : fallo ? 'Reintentar' : 'Escuchar'}</T>
+      {fase === 'suena' ? <Ondas color={color} /> : fase ? <ActivityIndicator color={color} size="small" /> : <Volume2 size={20} color={color} strokeWidth={2} />}
+      <T s={17} p="m" c={color}>{fase === 'suena' ? 'Detener' : fase ? (descarga !== null ? `Voz ${descarga} %` : 'Preparando') : fallo ? 'Reintentar' : 'Escuchar'}</T>
     </Tocable>
   );
 }

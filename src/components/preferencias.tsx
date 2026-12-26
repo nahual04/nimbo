@@ -3,11 +3,11 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useEstado } from '@/lib/estado';
 import { dos, hora12 } from '@/lib/fechas';
-import { EN_IPHONE_WEB } from '@/lib/motor';
 import { C, TEMA_IDS, TEMAS } from '@/lib/tema';
-import { callar, hablar, RITMOS, TONOS, useFalloVoz, useHablando, vocesEnEspanol, type AjusteVoz, type Genero, type Voz } from '@/lib/voz';
+import { callar, hablar, idVoz, preparar, RITMOS, tonoValido, TONOS, useAvance, useDescarga, useFalloVoz, useFase, vocesEnEspanol, type AjusteVoz, type Genero, type Voz } from '@/lib/voz';
+import { MUESTRA } from '@/lib/voces';
 import { Arte } from './arte';
-import { Pastilla, Redondo, T, Tocable } from './ui';
+import { AnilloAvance, Pastilla, Redondo, T, Tocable } from './ui';
 
 export function ElegirTemas({ minimo = 0 }: { minimo?: number }) {
   const { estado, cambiar } = useEstado();
@@ -34,20 +34,22 @@ export function ElegirTemas({ minimo = 0 }: { minimo?: number }) {
 }
 
 const GENEROS: [Genero, string][] = [['mujer', 'Femeninas'], ['hombre', 'Masculinas'], ['otra', 'Otras']];
-const MUESTRA = 'Hola, soy Nimbo. Un día como hoy, en 2001, se lanzó la canción In the End, de Linkin Park.';
 
 export function ElegirVoz() {
   const { estado, cambiar } = useEstado();
   const [voces, setVoces] = useState<Voz[] | null>(null);
   const [todas, setTodas] = useState(false);
   const [genero, setGenero] = useState<Genero | null>(null);
-  const sonando = useHablando() === MUESTRA;
+  const fase = useFase(MUESTRA);
+  const avance = useAvance(MUESTRA);
+  const sonando = fase !== null;
+  const descarga = useDescarga(estado.voz.id);
   const fallo = useFalloVoz() === MUESTRA;
   useEffect(() => {
     vocesEnEspanol().then((v) => {
       setVoces(v);
       // Lo que se ve marcado es lo que se usa: si no hay voz guardada, o ya no existe, queda la primera.
-      cambiar((e) => (!v[0] || v.some((y) => y.id === e.voz.id) ? {} : { voz: { ...e.voz, id: v[0].id } }));
+      cambiar((e) => (!v[0] || v.some((y) => y.id === e.voz.id) ? {} : { voz: { ...e.voz, id: idVoz(e.voz.id) ?? v[0].id } }));
     });
     return callar;
   }, [cambiar]);
@@ -56,6 +58,7 @@ export function ElegirVoz() {
     const voz = { ...estado.voz, ...c };
     cambiar({ voz });
     hablar(MUESTRA, voz);
+    preparar(voz, true); // mientras suena la muestra se descarga la voz
   };
   const elegida = estado.voz.id ?? voces?.[0]?.id;
   const pestana = genero ?? voces?.find((v) => v.id === elegida)?.genero ?? 'mujer';
@@ -79,28 +82,26 @@ export function ElegirVoz() {
               onPress={() => (activa && sonando ? callar() : probar({ id: v.id }))}
               style={[x.voz, i > 0 && !activa && visibles[i - 1].id !== elegida && x.borde, activa && { backgroundColor: C.sol, borderRadius: 24 }]}>
               <View style={[x.play, { backgroundColor: activa ? C.tinta : C.fondo }]}>
+                {activa && sonando && <AnilloAvance s={44} color={C.sol} avance={avance} esperando={fase === 'espera'} />}
                 {activa && sonando ? <Square size={15} color="#FFF" fill="#FFF" /> : <Play size={16} color={activa ? '#FFF' : C.tinta} fill={activa ? '#FFF' : C.tinta} />}
               </View>
               <View style={{ flex: 1 }}>
                 <T s={18} p="m">{v.nombre}</T>
-                <T s={14} c={activa ? C.tinta : C.gris}>{v.region}{v.mejorada ? ' · Alta calidad' : ''}</T>
+                <T s={14} c={activa ? C.tinta : C.gris}>{activa && descarga !== null ? `Descargando ${descarga} %` : v.caracter ? `${v.caracter}, ${v.region}` : `${v.region}${v.mejorada ? ' · Alta calidad' : ''}`}</T>
               </View>
               {activa && <Check size={20} color={C.tinta} strokeWidth={2.4} />}
             </Tocable>
           );
         })}
       </View>
-      {(EN_IPHONE_WEB || fallo) && (
-        <T s={15} c={fallo ? C.rojo : C.gris} accessibilityLiveRegion="polite" style={{ marginTop: -8 }}>
-          {fallo ? 'La voz no llegó a sonar. ' : '¿No se oye? '}{EN_IPHONE_WEB ? 'Quita el modo silencio del iPhone y sube el volumen mientras habla.' : 'Prueba otra voz o vuelve a tocarla.'}
-        </T>
-      )}
+      {fallo && <T s={15} c={C.rojo} accessibilityLiveRegion="polite" style={{ marginTop: -8 }}>La voz no llegó a sonar. Revisa tu conexión y vuelve a tocarla.</T>}
+      {!!voces?.[0]?.caracter && <T s={15} c={C.gris} style={{ marginTop: -8 }}>La voz que elijas se descarga una sola vez, unos 20 MB. Después funciona sin conexión.</T>}
       {delGenero.length > visibles.length && <Pastilla texto={`Ver las ${delGenero.length} voces`} activa={false} onPress={() => setTodas(true)} />}
       {([['Tono', TONOS, 'tono'], ['Ritmo', RITMOS, 'ritmo']] as const).map(([titulo, ops, campo]) => (
         <View key={campo} style={{ gap: 10 }}>
           <T s={17} p="m">{titulo}</T>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {ops.map((o) => <Pastilla key={o.n} texto={o.n} activa={estado.voz[campo] === o.v} onPress={() => probar({ [campo]: o.v })} />)}
+            {ops.map((o) => <Pastilla key={o.n} texto={o.n} activa={(campo === 'tono' ? tonoValido(estado.voz.tono) : estado.voz.ritmo) === o.v} onPress={() => probar({ [campo]: o.v })} />)}
           </View>
         </View>
       ))}
@@ -120,12 +121,10 @@ export function ElegirHora({ h, m, alCambiar }: { h: number; m: number; alCambia
   const tarde = h >= 12 ? 12 : 0;
   return (
     <View style={x.reloj}>
-    <View style={x.hora}>
       {rueda('horas', String(hora12(h)), () => alCambiar(tarde + ((h + 11) % 12), m), () => alCambiar(tarde + ((h + 1) % 12), m))}
-      <T s={52} p="m" c={C.gris}>:</T>
+      <T s={48} p="m" c={C.gris}>:</T>
       {rueda('minutos', dos(m), () => alCambiar(h, (m + 55) % 60), () => alCambiar(h, (m + 5) % 60))}
-    </View>
-      <View style={{ flexDirection: 'row', gap: 6 }}>
+      <View accessibilityRole="radiogroup" style={x.periodos}>
         {([['a. m.', 0], ['p. m.', 12]] as const).map(([n, base]) => (
           <Tocable key={n} accessibilityRole="radio" accessibilityLabel={n} accessibilityState={{ checked: tarde === base }} onPress={() => alCambiar(base + (h % 12), m)} style={[x.periodo, tarde === base && { backgroundColor: C.tinta }]}>
             <T s={18} p="m" c={tarde === base ? '#FFF' : C.tinta}>{n}</T>
@@ -145,8 +144,8 @@ const x = StyleSheet.create({
   voz: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, paddingRight: 18 },
   borde: { borderTopWidth: 1, borderTopColor: C.linea },
   play: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  reloj: { alignItems: 'center', gap: 18, backgroundColor: C.papel, borderRadius: 30, paddingVertical: 20 },
-  hora: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18 },
-  periodo: { minHeight: 48, minWidth: 104, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fondo },
-  rueda: { alignItems: 'center', gap: 6, minWidth: 92 },
+  reloj: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, backgroundColor: C.papel, borderRadius: 30, paddingVertical: 20, paddingHorizontal: 12 },
+  periodos: { gap: 6, marginLeft: 6 },
+  periodo: { minHeight: 48, minWidth: 76, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fondo },
+  rueda: { alignItems: 'center', gap: 6, minWidth: 78 },
 });

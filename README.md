@@ -19,7 +19,19 @@ Funciona sin conexión. Cada cambio en la rama `main` se publica solo (`.github/
 
 La copia de seguridad (Ajustes) es un archivo `.json` con el nombre, los temas, la voz y las fechas; se puede restaurar desde Ajustes o desde la pantalla de bienvenida.
 
-La voz en iPhone solo suena dentro de un toque: por eso `src/lib/motor.web.ts` no tiene esperas antes de hablar.
+En la web, Nimbo trae sus propias voces: ocho perfiles (`src/lib/voces.ts`) sobre cinco modelos [Piper](https://github.com/OHF-Voice/piper1-gpl), calculados en el teléfono por `public/voz/trabajador.js` con ONNX Runtime Web. Cada teléfono descarga solo la voz elegida. `src/lib/sonido.web.ts` es el único reproductor (voz y canciones) y arranca dentro del toque, como exige iPhone.
+
+| Archivo | Modelo | Licencia |
+| --- | --- | --- |
+| `mx-mujer.bin` | es_MX-claude-high | Apache 2.0 |
+| `mx-hombre.bin` | es_MX-ald-medium | Unlicense |
+| `es-hombre-1.bin` | es_ES-davefx-medium | CC0 |
+| `es-hombre-2.bin` | es_ES-carlfm-medium | Dominio público |
+| `es-pareja.bin` | es_ES-sharvard-medium, datos de la Universidad de Edimburgo | CC BY 3.0 |
+
+Modelos de [rhasspy/piper-voices](https://huggingface.co/rhasspy/piper-voices), con los pesos comprimidos a 8 bits por `scripts/voces/comprimir.py`. ONNX Runtime Web es MIT. `scripts/voces/ingles.mjs` crea la pronunciación de las palabras inglesas.
+
+Los fragmentos de canciones (30 s) vienen del catálogo público de iTunes.
 
 Avisos en la web: con Nimbo abierta, a su hora; con la app instalada en Chrome para Android, también cerrada y a una hora aproximada. En iPhone, con la app cerrada, haría falta un servidor de notificaciones push.
 

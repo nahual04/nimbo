@@ -1,87 +1,144 @@
 import type { Orden, VozSistema } from './motor';
+import { sonar, soltar, tomar, vigente } from './sonido.web';
+import { MUESTRA, VOCES_PROPIAS, type Voz } from './voces';
 
-// Safari en iPhone solo deja hablar a una página dentro del propio toque: aquí no puede haber
-// ningún `await` entre el toque y speak(). Por eso no se usa expo-speech, que espera la lista de voces.
-const motor = typeof window !== 'undefined' && 'speechSynthesis' in window ? window.speechSynthesis : null;
-export const EN_IPHONE_WEB = typeof navigator !== 'undefined' && (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+// Voces propias de Nimbo, iguales en todos los teléfonos. Se calculan en public/voz/trabajador.js.
+export const PROPIAS: Voz[] | null = VOCES_PROPIAS;
+export const listarVoces = async (): Promise<VozSistema[]> => [];
 
-const espanol = (v: SpeechSynthesisVoice) => /^es([-_]|$)/i.test(v.lang);
+const BASE = __DEV__ ? '/voz/' : '/nimbo/voz/';
 
-export async function listarVoces(): Promise<VozSistema[]> {
-  if (!motor) return [];
-  // La lista tarda un momento en cargar, y en iPhone el evento que lo avisa no siempre llega.
-  for (let i = 0; i < 12 && !motor.getVoices().length; i++) await new Promise((r) => setTimeout(r, 250));
-  return motor.getVoices().map((v) => ({ id: v.voiceURI, nombre: v.name, idioma: v.lang, mejorada: /premium|enhanced|mejorada|natural/i.test(v.voiceURI + v.name) }));
+type Pedido = { resolver: (url: string) => void; rechazar: (e: Error) => void };
+let hilo: Worker | null = null;
+let numero = 0;
+const pedidos = new Map<number, Pedido>();
+const oyentes = new Set<(v: number | null, modelo: string) => void>();
+const avisar = (v: number | null, modelo: string) => oyentes.forEach((f) => f(v, modelo));
+/** Avance de la descarga de una voz (0 a 100), o null cuando está lista. */
+export const alCargar = (f: (v: number | null, modelo: string) => void) => { oyentes.add(f); return () => { oyentes.delete(f); }; };
+
+function trabajador() {
+  if (hilo) return hilo;
+  hilo = new Worker(BASE + 'trabajador.js', { type: 'module' });
+  hilo.onmessage = ({ data }) => {
+    if (data.tipo === 'carga') return avisar(data.valor, data.modelo);
+    if (data.modelo) avisar(null, data.modelo);
+    const p = pedidos.get(data.id);
+    pedidos.delete(data.id);
+    if (data.tipo === 'audio') p?.resolver(URL.createObjectURL(new Blob([data.audio], { type: 'audio/wav' })));
+    else if (data.tipo === 'fallo') p?.rechazar(new Error(data.motivo ?? ''));
+  };
+  // Si el hilo muere (por ejemplo, sin memoria) se empieza de cero en el siguiente toque.
+  hilo.onerror = () => {
+    hilo?.terminate();
+    hilo = null;
+    pedidos.forEach((p) => p.rechazar(new Error('hilo')));
+    pedidos.clear();
+    listos.clear();
+  };
+  return hilo;
 }
 
-/** Pide al iPhone que trate la lectura como música y no como un timbre, para que el modo silencio no la calle. */
-function sesion(tipo: 'playback' | 'auto') {
-  const s = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
-  try { if (s) s.type = tipo; } catch { /* navegador sin esta función */ }
-}
+const vozDe = (id?: string) => VOCES_PROPIAS.find((v) => v.id === id) ?? VOCES_PROPIAS[0];
 
-// Segundo seguro contra el modo silencio: un audio mudo en bucle mantiene la sesión como reproducción.
-let mudo: HTMLAudioElement | null = null;
-function sonarMudo() {
-  if (!EN_IPHONE_WEB) return;
-  if (!mudo) {
-    const n = 4000;
-    const b = new Uint8Array(44 + n).fill(128);
-    const v = new DataView(b.buffer);
-    const t = (i: number, s: string) => [...s].forEach((c, k) => { b[i + k] = c.charCodeAt(0); });
-    t(0, 'RIFF'); v.setUint32(4, 36 + n, true); t(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); t(36, 'data'); v.setUint32(40, n, true);
-    mudo = new Audio(URL.createObjectURL(new Blob([b], { type: 'audio/wav' })));
-    mudo.loop = true;
+// Últimas frases calculadas: repetirlas es inmediato.
+const listos = new Map<string, { id: number; url: Promise<string>; hecho: boolean }>();
+type Frase = Pick<Orden, 'texto' | 'voz' | 'ritmo' | 'tono'>;
+
+function pedir(o: Frase, solo = false) {
+  const voz = vozDe(o.voz);
+  const clave = [voz.id, o.ritmo, o.tono, o.texto].join('|');
+  const previo = listos.get(clave);
+  if (previo) return previo.url;
+  const id = ++numero;
+  const url = new Promise<string>((resolver, rechazar) => { pedidos.set(id, { resolver, rechazar }); });
+  const entrada = { id, url, hecho: false };
+  listos.set(clave, entrada);
+  url.then(() => { entrada.hecho = true; }, () => { listos.delete(clave); });
+  trabajador().postMessage({ tipo: 'leer', id, voz, texto: o.texto, ritmo: o.ritmo, tono: o.tono, solo });
+  for (const [k, v] of listos) {
+    if (listos.size <= 16) break;
+    if (!v.hecho) continue;
+    listos.delete(k);
+    void v.url.then((u) => setTimeout(() => URL.revokeObjectURL(u), 60000));
   }
-  mudo.play().catch(() => {});
+  return url;
+}
+
+/** Olvida lo pedido que aún no se ha calculado, para que lo siguiente no espere. */
+function anularPendientes(menos?: string) {
+  for (const [k, v] of listos) {
+    if (v.hecho || k.endsWith('|' + menos)) continue;
+    listos.delete(k);
+    pedidos.delete(v.id);
+    hilo?.postMessage({ tipo: 'anular', id: v.id });
+  }
+}
+
+/** Trozos de una o dos frases: la primera suena mientras se calculan las demás. */
+export function trocear(texto: string) {
+  const trozos: string[] = [];
+  for (const f of texto.match(/[^.!?]+(?:[.!?]+(?=\s|$)|[.!?]|$)/g) ?? [texto]) {
+    const ultimo = trozos.length - 1;
+    // Une iniciales («J. K. Rowling»), decimales y frases muy cortas con lo que sigue.
+    if (ultimo >= 0 && (trozos[ultimo].trim().length < 40 || !/^\s/.test(f) || /(^|[\s.])\p{Lu}[.]$/u.test(trozos[ultimo]))) trozos[ultimo] += f;
+    else trozos.push(f);
+  }
+  return trozos.map((t) => t.trim()).filter(Boolean);
+}
+
+// Safari no reproduce audio servido desde la copia sin conexión: se le da ya descargado.
+const muestras = new Map<string, Promise<string>>();
+function grabada(nombre: string) {
+  const url = muestras.get(nombre) ?? fetch(`${BASE}muestras/${nombre}.m4a`).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error('muestra')))).then((b) => URL.createObjectURL(new Blob([b], { type: 'audio/mp4' }))); // sin el tipo, Safari lo rechaza
+  muestras.set(nombre, url);
+  url.catch(() => muestras.delete(nombre));
+  return url;
 }
 
 let turno = 0;
-let enCurso: SpeechSynthesisUtterance | null = null; // sin esta referencia Safari puede descartar la frase a medias
-let vigia: ReturnType<typeof setTimeout> | undefined;
-
-export function decir({ texto, voz, ritmo, tono, alTerminar, alFallar }: Orden) {
-  if (!motor) return alFallar();
-  const mio = ++turno;
-  clearTimeout(vigia);
-  // Cancelar sin nada sonando hace que iOS se trague la frase siguiente.
-  if (motor.speaking || motor.pending) motor.cancel();
-  if (motor.paused) motor.resume();
-  sesion('playback');
-  sonarMudo();
-
-  const frase = new SpeechSynthesisUtterance(texto);
-  const voces = motor.getVoices();
-  // Si la voz guardada ya no existe se usa otra en español, nunca la primera del sistema.
-  const elegida = voces.find((v) => v.voiceURI === voz) ?? voces.find((v) => v.lang.replace('_', '-') === 'es-MX') ?? voces.find(espanol);
-  if (elegida) frase.voice = elegida;
-  frase.lang = elegida?.lang.replace('_', '-') ?? 'es-MX';
-  frase.rate = ritmo;
-  frase.pitch = tono;
-  frase.volume = 1;
-  const cerrar = (f: () => void) => () => {
-    if (mio !== turno) return;
-    clearTimeout(vigia);
-    enCurso = null;
-    mudo?.pause();
-    sesion('auto');
-    f();
-  };
-  frase.onstart = () => { if (mio === turno) clearTimeout(vigia); };
-  frase.onend = cerrar(alTerminar);
-  frase.onerror = (ev) => cerrar(ev.error === 'canceled' || ev.error === 'interrupted' ? alTerminar : alFallar)();
-  enCurso = frase;
-  motor.speak(enCurso);
-  // Cuando iOS rechaza la voz no avisa: si no arranca, se informa en vez de quedarse en «Detener».
-  vigia = setTimeout(() => { if (mio === turno && !motor.speaking) cerrar(alFallar)(); }, 4000);
+export function decir({ texto, voz, ritmo, tono, alSonar, alAvanzar, alTerminar, alFallar }: Orden) {
+  // Todo lo que exige el toque ocurre aquí, antes de cualquier espera.
+  const mio = (turno = tomar(alTerminar));
+  void (async () => {
+    try {
+      const muestra = texto === MUESTRA && ritmo === 1 && tono === 1;
+      const trozos = muestra ? [texto] : trocear(texto);
+      anularPendientes(trozos[0]);
+      const total = trozos.reduce((n, t) => n + t.length, 0);
+      let hecho = 0;
+      const pide = (t: string) => pedir({ texto: t, voz, ritmo, tono });
+      for (let i = 0; i < trozos.length; i++) {
+        const url = muestra ? await grabada(vozDe(voz).id.slice(6)) : await pide(trozos[i]);
+        if (!vigente(mio)) return;
+        if (trozos[i + 1]) pide(trozos[i + 1]).catch(() => {});
+        const parte = trozos[i].length / total;
+        await sonar(mio, url, alSonar, (v) => alAvanzar(hecho + v * parte));
+        if (!vigente(mio)) return;
+        hecho += parte;
+      }
+      soltar(mio);
+      alTerminar();
+    } catch {
+      if (!vigente(mio)) return;
+      soltar(mio);
+      alFallar();
+    }
+  })();
 }
 
 export function parar() {
-  turno++;
-  clearTimeout(vigia);
-  enCurso = null;
-  mudo?.pause();
-  if (motor && (motor.speaking || motor.pending)) motor.cancel();
-  sesion('auto');
+  anularPendientes();
+  soltar(turno);
+}
+
+/** Descarga una voz (`descargar`) o solo la deja lista si ya estaba descargada. */
+export function prepararVoz(id?: string, descargar = false) {
+  try { trabajador().postMessage({ tipo: 'preparar', voz: vozDe(id), descargar }); } catch { /* navegador sin hilos */ }
+}
+
+/** Calcula por adelantado lo que probablemente se va a escuchar, solo si la voz ya está abierta. */
+export function adelantar(o: Frase) {
+  const [primero] = trocear(o.texto);
+  if (primero) pedir({ ...o, texto: primero }, true).catch(() => {});
 }

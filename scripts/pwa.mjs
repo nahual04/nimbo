@@ -9,6 +9,8 @@ const archivos = readdirSync(raiz, { recursive: true, withFileTypes: true })
   .filter((f) => f.isFile())
   .map((f) => relative(raiz, join(f.parentPath, f.name)))
   .filter((f) => !['sw.js', '404.html', '.nojekyll', 'metadata.json'].includes(f))
+  // Las voces pesan mucho: cada teléfono guarda solo la que elige (public/voz/trabajador.js).
+  .filter((f) => !/^voz\/.*\.(bin|wasm)$/.test(f))
   .sort();
 
 const huella = createHash('sha256');

@@ -1,12 +1,15 @@
 import { useSyncExternalStore } from 'react';
-import { decir, listarVoces, parar } from './motor';
+import { adelantar as adelantarFrase, alCargar, decir, listarVoces, parar, prepararVoz, PROPIAS } from './motor';
+import { VOCES_PROPIAS, type Voz } from './voces';
+
+export type { Genero, Voz } from './voces';
 
 export type AjusteVoz = { id?: string; ritmo: number; tono: number };
-export type Genero = 'mujer' | 'hombre' | 'otra';
-export type Voz = { id: string; nombre: string; region: string; mejorada: boolean; genero: Genero };
 
 export const RITMOS = [{ v: 0.82, n: 'Pausado' }, { v: 1, n: 'Natural' }, { v: 1.18, n: 'Rápido' }];
-export const TONOS = [{ v: 0.75, n: 'Grave' }, { v: 1, n: 'Natural' }, { v: 1.3, n: 'Agudo' }];
+export const TONOS = [{ v: 0.93, n: 'Grave' }, { v: 1, n: 'Natural' }, { v: 1.07, n: 'Agudo' }];
+/** Cambios pequeños: con más, una voz de hombre pasaría por una de mujer. Corrige también los valores de versiones anteriores. */
+export const tonoValido = (t: number) => (t < 0.97 ? 0.93 : t > 1.03 ? 1.07 : 1);
 
 const REGIONES: Record<string, string> = {
   ES: 'España', MX: 'México', US: 'Estados Unidos', AR: 'Argentina', CO: 'Colombia', CL: 'Chile', PE: 'Perú', VE: 'Venezuela',
@@ -25,6 +28,7 @@ const GRAVE = '#grave';
 const TONO_GRAVE = 0.55;
 
 export async function vocesEnEspanol(): Promise<Voz[]> {
+  if (PROPIAS) return PROPIAS;
   const cuenta: Record<string, number> = {};
   const voces = (await listarVoces())
     .filter((v) => /^es([-_]|$)/i.test(v.idioma))
@@ -51,18 +55,40 @@ export async function vocesEnEspanol(): Promise<Voz[]> {
   return voces;
 }
 
-type Lectura = { texto: string | null; fallida: string | null };
-const VACIA: Lectura = { texto: null, fallida: null };
+/** Voz que se usa para un ajuste guardado. Si venía de una voz del teléfono, se mantiene al menos hombre o mujer. */
+export function idVoz(id?: string) {
+  if (!PROPIAS || PROPIAS.some((v) => v.id === id)) return id;
+  return PROPIAS.find((v) => v.genero === (id && (HOMBRES.test(id) || id.endsWith(GRAVE)) ? 'hombre' : 'mujer'))?.id;
+}
+
+type Fase = 'espera' | 'suena';
+type Lectura = { texto: string | null; fase: Fase; fallida: string | null };
+const VACIA: Lectura = { texto: null, fase: 'espera', fallida: null };
 let actual = VACIA;
 let lectura = 0;
+let avance = 0;
+let carga: { modelo: string; valor: number } | null = null;
 const oyentes = new Set<() => void>();
-const poner = (texto: string | null, fallida: string | null = null) => {
-  actual = { texto, fallida };
-  oyentes.forEach((f) => f());
+const avisar = () => oyentes.forEach((f) => f());
+const poner = (texto: string | null, fallida: string | null = null, fase: Fase = 'espera') => {
+  actual = { texto, fase, fallida };
+  if (fase === 'espera') avance = 0;
+  avisar();
 };
+alCargar((valor, modelo) => {
+  if (valor === null && carga?.modelo !== modelo) return;
+  carga = valor === null ? null : { modelo, valor };
+  avisar();
+});
 
 /** Voz del sistema y tono que hay detrás de una voz elegida. */
-export const vozReal = (v: AjusteVoz) => (v.id?.endsWith(GRAVE) ? { id: v.id.slice(0, -GRAVE.length), tono: v.tono * TONO_GRAVE } : { id: v.id, tono: v.tono });
+export const vozReal = (v: AjusteVoz) => {
+  const tono = tonoValido(v.tono);
+  const id = idVoz(v.id);
+  return id?.endsWith(GRAVE) ? { id: id.slice(0, -GRAVE.length), tono: tono * TONO_GRAVE } : { id, tono };
+};
+
+const limpiar = (t: string) => (PROPIAS ? t : t.replace(/[«»]/g, '')); // algunas voces del teléfono leen las comillas angulares
 
 /** Lee en voz alta. Debe llamarse directamente desde el toque, sin esperas antes. */
 export function hablar(texto: string, voz: AjusteVoz) {
@@ -70,13 +96,16 @@ export function hablar(texto: string, voz: AjusteVoz) {
   const mia = ++lectura;
   const { id, tono } = vozReal(voz);
   poner(texto);
+  const si = (f: () => void) => () => { if (mia === lectura) f(); };
   decir({
-    texto: texto.replace(/[«»]/g, ''), // algunas voces leen las comillas angulares
+    texto: limpiar(texto),
     voz: id,
     ritmo: voz.ritmo,
     tono,
-    alTerminar: () => { if (mia === lectura) poner(null); },
-    alFallar: () => { if (mia === lectura) poner(null, texto); },
+    alSonar: si(() => { if (actual.fase !== 'suena') poner(texto, null, 'suena'); }),
+    alAvanzar: (v) => { if (mia === lectura) { avance = v; avisar(); } },
+    alTerminar: si(() => poner(null)),
+    alFallar: si(() => poner(null, texto)),
   });
 }
 
@@ -86,8 +115,23 @@ export function callar() {
   if (actual.texto !== null) poner(null);
 }
 
-const suscribir = (f: () => void) => { oyentes.add(f); return () => oyentes.delete(f); };
-/** Texto que se está leyendo ahora mismo, o null. */
-export const useHablando = () => useSyncExternalStore(suscribir, () => actual, () => VACIA).texto;
+/** Deja la frase lista para que suene al instante cuando se toque. */
+export function adelantar(texto: string, voz: AjusteVoz) {
+  const { id, tono } = vozReal(voz);
+  adelantarFrase({ texto: limpiar(texto), voz: id, ritmo: voz.ritmo, tono });
+}
+export const preparar = (voz: AjusteVoz, descargar = false) => prepararVoz(vozReal(voz).id, descargar);
+
+const suscribir = (f: () => void) => { oyentes.add(f); return () => { oyentes.delete(f); }; };
+const useLectura = <R,>(leer: () => R) => useSyncExternalStore(suscribir, leer, leer);
 /** Texto cuya lectura no llegó a sonar, o null. */
-export const useFalloVoz = () => useSyncExternalStore(suscribir, () => actual, () => VACIA).fallida;
+export const useFalloVoz = () => useLectura(() => actual.fallida);
+/** Cómo va la lectura de un texto: null si no es la actual. */
+export const useFase = (texto: string) => useLectura(() => (actual.texto === texto ? actual.fase : null));
+/** Parte ya leída de un texto, de 0 a 1. */
+export const useAvance = (texto: string) => useLectura(() => (actual.texto === texto ? avance : 0));
+/** Porcentaje descargado de una voz, o null si no se está descargando. */
+export const useDescarga = (id?: string) => useLectura(() => {
+  const real = idVoz(id);
+  return PROPIAS && carga && VOCES_PROPIAS.find((v) => v.id === real)?.modelo === carga.modelo ? carga.valor : null;
+});
