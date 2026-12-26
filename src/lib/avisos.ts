@@ -5,6 +5,7 @@ import { frase, type Dato } from './datos';
 import type { Estado } from './estado';
 import { avisosPendientes, type Aviso, type Plan } from './plan';
 import { TEMAS } from './tema';
+import { vozReal } from './voz';
 
 // En la web se usa avisos.web.ts.
 export const HAY_AVISOS = true;
@@ -62,7 +63,7 @@ export function reprogramar(e: Estado, plan: Plan): Promise<void> {
     for (const a of avisos) {
       if (mio !== turno) return;
       const archivo = `nimbo-${huella([a.texto, e.voz.id, e.voz.ritmo, e.voz.tono].join('|'))}.caf`;
-      const listo = await NimboVoz.grabar(archivo, a.texto.replace(/[«»]/g, ''), e.voz.id ?? null, e.voz.ritmo, e.voz.tono).catch(() => false);
+      const listo = await NimboVoz.grabar(archivo, a.texto.replace(/[«»]/g, ''), vozReal(e.voz).id ?? null, e.voz.ritmo, vozReal(e.voz).tono).catch(() => false);
       if (!listo || mio !== turno) continue;
       usados.push(archivo);
       if (a.cuando.getTime() > Date.now() + 5000) await programar(a, archivo);
@@ -77,7 +78,7 @@ export async function avisoDePrueba(e: Estado, dato: Dato) {
   let sonido: string | boolean = true;
   if (NimboVoz && e.hablar) {
     const archivo = `nimbo-${huella([texto, e.voz.id, e.voz.ritmo, e.voz.tono].join('|'))}.caf`;
-    if (await NimboVoz.grabar(archivo, texto.replace(/[«»]/g, ''), e.voz.id ?? null, e.voz.ritmo, e.voz.tono).catch(() => false)) sonido = archivo;
+    if (await NimboVoz.grabar(archivo, texto.replace(/[«»]/g, ''), vozReal(e.voz).id ?? null, e.voz.ritmo, vozReal(e.voz).tono).catch(() => false)) sonido = archivo;
   }
   await Notifications.scheduleNotificationAsync({
     content: { title: `${TEMAS[dato.tema].nombre} · Un día como hoy`, body: texto, sound: sonido, data: { dato: JSON.stringify(dato), frase: texto } },

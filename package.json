@@ -36,7 +36,9 @@
     "web": "expo start --web",
     "datos": "node scripts/build-data.mjs",
     "datos:historia": "node scripts/build-data.mjs historia",
-    "build": "expo export --platform web --output-dir dist && node scripts/pwa.mjs"
+    "build": "expo export --platform web --output-dir dist && node scripts/pwa.mjs",
+    "datos:extras": "node scripts/build-data.mjs extras",
+    "lint": "expo lint"
   },
   "private": true
 }

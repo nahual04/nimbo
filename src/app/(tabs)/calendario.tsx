@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
-import { Plus } from 'lucide-react-native';
+import { Globe, Plus } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Arte } from '@/components/arte';
 import { Mes } from '@/components/mes';
-import { e, Escuchar, Pantalla, Redondo, T, Tocable } from '@/components/ui';
-import { claveDia, datosDe, enVivo, frase, tituloCorto, type Dato } from '@/lib/datos';
+import { BotonEnlace, e, Escuchar, Pantalla, Redondo, T, Tocable } from '@/components/ui';
+import { autoria, claveDia, datosDe, enVivo, frase, tituloCorto, type Dato } from '@/lib/datos';
+import { diaEnLaWeb } from '@/lib/enlaces';
 import { useEstado } from '@/lib/estado';
 import { deIso, diaLargo, hora, iso, mayuscula } from '@/lib/fechas';
 import { C, TEMAS } from '@/lib/tema';
@@ -68,13 +69,14 @@ export default function Calendario() {
             {lista.map((d) => (
               <Tocable key={d.anio + d.titulo} accessibilityLabel={frase(d, false)} onPress={() => abrirDato(d)} style={x.fila}>
                 <T s={16} p="s" c={t.sobre} style={{ width: 48 }}>{d.anio}</T>
-                <T s={16} c={t.sobre} numberOfLines={2} style={{ flex: 1 }}>{tituloCorto(d)}{d.tema === 'musica' ? `, ${d.extra}` : ''}</T>
+                <T s={16} c={t.sobre} numberOfLines={2} style={{ flex: 1 }}>{tituloCorto(d)}{autoria(d) && `, ${autoria(d)}`}</T>
               </Tocable>
             ))}
           </View>
         );
       })}
       {nuevos?.fallo && <T s={14} c={C.gris} style={{ marginTop: 14 }}>Ahora mismo no hay conexión con Wikidata. Estás viendo los datos guardados en tu teléfono.</T>}
+      <BotonEnlace texto="Más de este día en la web" icono={Globe} url={diaEnLaWeb(claveDia(dia))} fondo={C.papel} color={C.tinta} style={{ marginTop: 8 }} />
     </Pantalla>
   );
 }

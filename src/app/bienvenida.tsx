@@ -5,6 +5,7 @@ import { useMargen } from '@/lib/margen';
 import { Arte, Nimbo } from '@/components/arte';
 import { ElegirHora, ElegirTemas, ElegirVoz } from '@/components/preferencias';
 import { Instalar } from '@/components/instalar';
+import { Respaldo } from '@/components/respaldo';
 import { Boton, e, Redondo, T } from '@/components/ui';
 import { COMO_AVISA, HAY_AVISOS, pedirPermiso } from '@/lib/avisos';
 import { useEstado } from '@/lib/estado';
@@ -40,6 +41,7 @@ export default function Bienvenida() {
         <T s={19} c={C.gris} style={{ marginBottom: 14 }}>El calendario que te cuenta, en voz alta, qué pasó un día como hoy.</T>
         <Instalar />
         <Boton texto="Empezar" onPress={() => setPaso(0)} />
+        <Respaldo soloRestaurar />
       </View>
     </View>
   );

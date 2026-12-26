@@ -1,11 +1,11 @@
 import * as Haptics from 'expo-haptics';
 import { Square, Volume2, type LucideIcon } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
+import { AccessibilityInfo, Animated, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextProps, type TextStyle, type ViewStyle } from 'react-native';
 import { useMargen } from '@/lib/margen';
 import { useEstado } from '@/lib/estado';
 import { C } from '@/lib/tema';
-import { callar, hablar, useHablando } from '@/lib/voz';
+import { callar, hablar, useFalloVoz, useHablando } from '@/lib/voz';
 
 const PESOS = { r: 'Outfit_400Regular', m: 'Outfit_500Medium', s: 'Outfit_600SemiBold' } as const;
 
@@ -48,6 +48,17 @@ export function Boton({ texto, onPress, fondo = C.tinta, color = '#FFFFFF', icon
   );
 }
 
+/** Botón que abre otra página o app. En la web es un enlace real: así el iPhone puede abrir la app de Spotify. */
+export function BotonEnlace({ texto, url, icono: Icono, fondo = C.tinta, color = '#FFFFFF', style }: { texto: string; url: string; icono?: LucideIcon; fondo?: string; color?: string; style?: StyleProp<ViewStyle> }) {
+  const web = Platform.OS === 'web' ? { href: url, hrefAttrs: { target: '_blank', rel: 'noopener' } } : null;
+  return (
+    <Tocable accessibilityRole="link" onPress={() => { if (!web) void Linking.openURL(url); }} {...web} style={[e.boton, { backgroundColor: fondo }, style]}>
+      {Icono && <Icono size={20} color={color} strokeWidth={2} />}
+      <T s={17} p="m" c={color} style={{ flexShrink: 1, textAlign: 'center' }}>{texto}</T>
+    </Tocable>
+  );
+}
+
 export function Pastilla({ texto, activa, onPress }: { texto: string; activa: boolean; onPress: () => void }) {
   return (
     <Tocable accessibilityState={{ selected: activa }} onPress={onPress} style={[e.pastilla, activa && { backgroundColor: C.tinta }]}>
@@ -82,12 +93,13 @@ function Ondas({ color }: { color: string }) {
 export function Escuchar({ texto, compacto, fondo = C.tinta, color = '#FFFFFF' }: { texto: string; compacto?: boolean; fondo?: string; color?: string }) {
   const { estado } = useEstado();
   const sonando = useHablando() === texto;
-  const accion = () => { if (sonando) callar(); else void hablar(texto, estado.voz); };
+  const fallo = useFalloVoz() === texto;
+  const accion = () => { if (sonando) callar(); else hablar(texto, estado.voz); };
   if (compacto) return <Redondo icono={sonando ? Square : Volume2} etiqueta={sonando ? 'Detener' : 'Escuchar'} onPress={accion} fondo={fondo} color={color} />;
   return (
     <Tocable onPress={accion} style={[e.boton, { backgroundColor: fondo, paddingHorizontal: 22 }]}>
       {sonando ? <Ondas color={color} /> : <Volume2 size={20} color={color} strokeWidth={2} />}
-      <T s={17} p="m" c={color}>{sonando ? 'Detener' : 'Escuchar'}</T>
+      <T s={17} p="m" c={color}>{sonando ? 'Detener' : fallo ? 'Reintentar' : 'Escuchar'}</T>
     </Tocable>
   );
 }

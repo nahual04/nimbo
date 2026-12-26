@@ -1,7 +1,8 @@
-// Genera src/data/efemerides.json: un catálogo sin conexión de los 366 días.
+// Genera src/data/*.json: un catálogo sin conexión de los 366 días.
 // Fuentes: Wikidata (CC0, vía el espejo QLever) y Wikipedia en español (CC BY-SA 4.0).
 // Uso: npm run datos            (temas de Wikidata, ~30 s)
 //      npm run datos:historia   (Wikipedia, ~30 s)
+//      npm run datos:extras     (los otros diez temas de Wikidata, unos minutos)
 import { writeFileSync } from 'node:fs';
 
 const UA = { 'User-Agent': 'calendar-data/1.0' };
@@ -29,12 +30,12 @@ const etiqueta = (v, s) => `OPTIONAL { ${v} rdfs:label ${s}es. FILTER(LANG(${s}e
  OPTIONAL { ${v} rdfs:label ${s}mul. FILTER(LANG(${s}mul)="mul") } OPTIONAL { ${v} rdfs:label ${s}en. FILTER(LANG(${s}en)="en") }`;
 
 // Se pide la precisión de cada fecha: 11 = día exacto. Las de solo mes o año se descartan.
-const consulta = ({ clases, via, prop, min, autor, excluir }) => `${PREFIX}
+const consulta = ({ clases, via, prop, min, autor, excluir, humano }) => `${PREFIX}
 SELECT ?i ?c ?d ?pr ?s ?st ?les ?lmul ?len ?a ?aes ?amul ?aen ?w ?x WHERE {
- VALUES ?c { ${clases.map((c) => 'wd:' + c).join(' ')} } ?i wdt:${via} ?c; wikibase:sitelinks ?s; wikibase:statements ?st. FILTER(?s>=${min})
+ ${clases ? `VALUES ?c { ${clases.map((c) => 'wd:' + c).join(' ')} } ?i wdt:${via} ?c.` : ''} ${humano ? '?i wdt:P31 wd:Q5.' : ''} ?i wikibase:sitelinks ?s; wikibase:statements ?st. FILTER(?s>=${min})
  ?i p:${prop}/psv:${prop} ?t. ?t wikibase:timeValue ?d; wikibase:timePrecision ?pr.
  ${etiqueta('?i', '?l')}
- ${autor ? `?i wdt:P175 ?a. ${etiqueta('?a', '?a')}` : ''}
+ ${autor ? (autor === 'P50' ? `OPTIONAL { ?i wdt:P50 ?a. ${etiqueta('?a', '?a')} }` : `?i wdt:P175 ?a. ${etiqueta('?a', '?a')}`) : ''}
  ${excluir ? `OPTIONAL { VALUES ?x { ${excluir.map((c) => 'wd:' + c).join(' ')} } ?i wdt:${via} ?x }` : ''}
  OPTIONAL { ?w schema:about ?i; schema:isPartOf <https://es.wikipedia.org/> }
 }`;
@@ -164,4 +165,62 @@ async function construirHistoria() {
   resumen(dias, ['historia', 'deportes']);
 }
 
-await (process.argv[2] === 'historia' ? construirHistoria() : construirTemas());
+// Nunca salen: políticos, criminales, militares ni cine para adultos.
+const NUNCA = ['Q82955', 'Q372436', 'Q2159907', 'Q11900058', 'Q189290', 'Q488111', 'Q17286821'];
+const ESCENA = ['Q33999', 'Q10800557', 'Q10798782'];
+// `excluir` quita a quien destaca por otro oficio, salvo que sea conocidísimo (más de `salvo` idiomas).
+const nace = (clases, min, excluir = [], salvo = 999) => ({ clases, via: 'P106', prop: 'P569', min, tipo: 'nace', salvo, humano: true, excluir: [...NUNCA, ...excluir] });
+// Cada tema mezcla fuentes; `tope` evita que una sola llene el día.
+const EXTRAS = {
+  literatura: [{ clases: ['Q7725634', 'Q571', 'Q8261', 'Q47461344', 'Q277759'], via: 'P31', prop: 'P577', min: 8, autor: 'P50', tipo: 'libro', tope: 2 }, nace(['Q36180', 'Q6625963', 'Q49757'], 45, [...ESCENA, 'Q4610556', 'Q177220', 'Q937857'])],
+  ciencia: [nace(['Q169470', 'Q593644', 'Q170790', 'Q864503', 'Q11063', 'Q901'], 30)],
+  espacio: [{ prop: 'P619', min: 4, tipo: 'espacio' }],
+  arte: [nace(['Q1028181', 'Q1281618', 'Q42973', 'Q33231'], 22, [...ESCENA, 'Q177220', 'Q4964182'])],
+  anime: [{ clases: ['Q63952888', 'Q1107'], via: 'P31', prop: 'P580', min: 3, tipo: 'anime' }, { clases: ['Q20650540'], via: 'P31', prop: 'P577', min: 4, tipo: 'pelicula' }, { clases: ['Q21198342'], via: 'P31', prop: 'P580', min: 4, tipo: 'manga' }],
+  actores: [nace(ESCENA, 50, ['Q4610556', 'Q177220'], 100)],
+  cantantes: [nace(['Q177220', 'Q488205'], 35, ESCENA, 120)],
+  tecnologia: [{ clases: ['Q35127', 'Q3220391', 'Q9143', 'Q18388277', 'Q7397', 'Q166142'], via: 'P31', prop: 'P571', min: 12, tipo: 'lanza', tope: 2 }, { clases: ['Q35127', 'Q7397', 'Q166142', 'Q9143', 'Q19723451', 'Q22645', 'Q3220391', 'Q620615'], via: 'P31', prop: 'P577', min: 5, tipo: 'lanza', tope: 3 }, nace(['Q82594', 'Q5482740', 'Q205375'], 12, ['Q169470', 'Q593644', 'Q39631'])],
+  lugares: [{ prop: 'P1619', min: 14, tipo: 'abre' }],
+  moda: [nace(['Q3501317', 'Q4610556'], 12, [...ESCENA, 'Q177220'], 90)],
+};
+
+async function construirExtras() {
+  const MAX = 4;
+  const dias = Object.fromEntries(claves.map((k) => [k, Object.fromEntries(Object.keys(EXTRAS).map((t) => [t, []]))]));
+  for (const [tema, fuentes] of Object.entries(EXTRAS)) {
+    for (const cfg of fuentes) {
+      const url = 'https://qlever.dev/api/wikidata?' + new URLSearchParams({ query: consulta(cfg) });
+      const filas = (await pedir(url, { headers: { Accept: 'application/sparql-results+json' } })).results.bindings;
+      const items = new Map();
+      for (const f of filas) {
+        const v = (k) => f[k]?.value;
+        if (!v('w')) continue; // solo lo que tiene artículo en español
+        const it = items.get(v('i')) ?? { fechas: new Map(), autores: new Set(), s: +v('s'), st: +v('st') };
+        it.w = decodeURIComponent(v('w').split('/wiki/')[1]);
+        const otro = v('x')?.split('/').pop();
+        it.fuera ||= !!otro && (NUNCA.includes(otro) || it.s < (cfg.salvo ?? 0));
+        it.fechas.set(v('d'), Math.max(+v('pr'), it.fechas.get(v('d')) ?? 0));
+        if (v('a')) it.autores.add(v('aes') ?? v('amul') ?? v('aen'));
+        items.set(v('i'), it);
+      }
+      const peso = (it) => (cfg.tipo === 'nace' ? it.st : it.s);
+      for (const it of [...items.values()].sort((a, b) => peso(b) - peso(a))) {
+        if (it.fuera) continue;
+        const [d, pr] = [...it.fechas].sort((a, b) => a[0].localeCompare(b[0]))[0];
+        const anio = +d.slice(0, 4);
+        if (d.startsWith('-') || pr < 11 || anio < 1700 || anio >= new Date().getFullYear()) continue;
+        const lista = dias[d.slice(5, 10)]?.[tema];
+        const titulo = it.w.replace(/_/g, ' ').replace(/ \([^)]*\)$/, '');
+        if (!lista || lista.length >= MAX || lista.filter((x) => x[3] === cfg.tipo).length >= (cfg.tope ?? MAX) || lista.some((x) => x[1] === titulo)) continue;
+        // 1 = el artículo se llama igual que el título; ahorra casi la mitad del archivo.
+        lista.push([anio, titulo, it.autores.size && it.autores.size < 3 ? [...it.autores].filter(Boolean).join(' y ') : '', cfg.tipo, it.w === titulo.replace(/ /g, '_') ? 1 : it.w]);
+      }
+      console.log(tema, cfg.tipo, 'filas', filas.length, 'items', items.size);
+      await espera(9000); // el servicio limita el tiempo de consulta por minuto
+    }
+  }
+  writeFileSync(archivo('extras'), JSON.stringify(dias));
+  resumen(dias, Object.keys(EXTRAS));
+}
+
+await ({ historia: construirHistoria, extras: construirExtras }[process.argv[2]] ?? construirTemas)();

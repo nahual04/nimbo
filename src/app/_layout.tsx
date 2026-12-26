@@ -41,7 +41,7 @@ function Navegacion() {
     return escucharAvisos(
       (frase) => {
         if (!actual.current.hablar || !frase) return false;
-        void hablar(frase, actual.current.voz);
+        hablar(frase, actual.current.voz);
         return true;
       },
       (d) => {
@@ -61,6 +61,7 @@ function Navegacion() {
         <Stack.Screen name="dato" options={{ presentation: 'modal' }} />
         <Stack.Screen name="nueva" options={{ presentation: 'modal' }} />
         <Stack.Screen name="recientes" />
+        <Stack.Screen name="temas" />
       </Stack.Protected>
     </Stack>
   );

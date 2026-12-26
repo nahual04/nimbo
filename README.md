@@ -17,6 +17,10 @@ https://nahual04.github.io/nimbo/
 
 Funciona sin conexión. Cada cambio en la rama `main` se publica solo (`.github/workflows/pages.yml`). En local: `npm run web`; para compilar, `npm run build`.
 
+La copia de seguridad (Ajustes) es un archivo `.json` con el nombre, los temas, la voz y las fechas; se puede restaurar desde Ajustes o desde la pantalla de bienvenida.
+
+La voz en iPhone solo suena dentro de un toque: por eso `src/lib/motor.web.ts` no tiene esperas antes de hablar.
+
 Avisos en la web: con Nimbo abierta, a su hora; con la app instalada en Chrome para Android, también cerrada y a una hora aproximada. En iPhone, con la app cerrada, haría falta un servidor de notificaciones push.
 
 ## Qué hace la voz en cada caso

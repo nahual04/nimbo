@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
+import type { Reproductor } from './enlaces';
 import { reprogramar } from './avisos';
 import { calcularPlan, type Plan } from './plan';
 import type { TemaId } from './tema';
@@ -9,6 +10,8 @@ import type { AjusteVoz } from './voz';
 export type Evento = { id: string; titulo: string; fecha: number; creado: number; color: string; contador: boolean };
 export type Estado = {
   listo: boolean;
+  nombre: string;
+  reproductor: Reproductor;
   temas: TemaId[];
   voz: AjusteVoz;
   hablar: boolean;
@@ -21,7 +24,7 @@ export type Estado = {
 };
 
 const INICIAL: Estado = {
-  listo: false, temas: [], voz: { ritmo: 1, tono: 1 }, hablar: true, avisos: true, hora: 9, minuto: 0, eventos: [], plan: {}, vistoHasta: 0,
+  listo: false, nombre: '', reproductor: 'spotify', temas: [], voz: { ritmo: 1, tono: 1 }, hablar: true, avisos: true, hora: 9, minuto: 0, eventos: [], plan: {}, vistoHasta: 0,
 };
 const LLAVE = 'nimbo:estado';
 

@@ -2,9 +2,10 @@ import { Check, Minus, Play, Plus, Square } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useEstado } from '@/lib/estado';
-import { hora } from '@/lib/fechas';
+import { dos, hora12 } from '@/lib/fechas';
+import { EN_IPHONE_WEB } from '@/lib/motor';
 import { C, TEMA_IDS, TEMAS } from '@/lib/tema';
-import { callar, hablar, RITMOS, TONOS, useHablando, vocesEnEspanol, type AjusteVoz, type Voz } from '@/lib/voz';
+import { callar, hablar, RITMOS, TONOS, useFalloVoz, useHablando, vocesEnEspanol, type AjusteVoz, type Genero, type Voz } from '@/lib/voz';
 import { Arte } from './arte';
 import { Pastilla, Redondo, T, Tocable } from './ui';
 
@@ -32,18 +33,21 @@ export function ElegirTemas({ minimo = 0 }: { minimo?: number }) {
   );
 }
 
+const GENEROS: [Genero, string][] = [['mujer', 'Femeninas'], ['hombre', 'Masculinas'], ['otra', 'Otras']];
 const MUESTRA = 'Hola, soy Nimbo. Un día como hoy, en 2001, se lanzó la canción In the End, de Linkin Park.';
 
 export function ElegirVoz() {
   const { estado, cambiar } = useEstado();
   const [voces, setVoces] = useState<Voz[] | null>(null);
   const [todas, setTodas] = useState(false);
+  const [genero, setGenero] = useState<Genero | null>(null);
   const sonando = useHablando() === MUESTRA;
+  const fallo = useFalloVoz() === MUESTRA;
   useEffect(() => {
     vocesEnEspanol().then((v) => {
       setVoces(v);
-      // Lo que se ve marcado es lo que se usa: la primera voz queda guardada si aún no hay ninguna.
-      cambiar((e) => (e.voz.id || !v[0] ? {} : { voz: { ...e.voz, id: v[0].id } }));
+      // Lo que se ve marcado es lo que se usa: si no hay voz guardada, o ya no existe, queda la primera.
+      cambiar((e) => (!v[0] || v.some((y) => y.id === e.voz.id) ? {} : { voz: { ...e.voz, id: v[0].id } }));
     });
     return callar;
   }, [cambiar]);
@@ -51,13 +55,20 @@ export function ElegirVoz() {
   const probar = (c: Partial<AjusteVoz>) => {
     const voz = { ...estado.voz, ...c };
     cambiar({ voz });
-    void hablar(MUESTRA, voz);
+    hablar(MUESTRA, voz);
   };
   const elegida = estado.voz.id ?? voces?.[0]?.id;
-  const visibles = voces?.filter((v, i) => todas || i < 6 || v.id === elegida) ?? [];
+  const pestana = genero ?? voces?.find((v) => v.id === elegida)?.genero ?? 'mujer';
+  const delGenero = voces?.filter((v) => v.genero === pestana) ?? [];
+  const visibles = delGenero.filter((v, i) => todas || i < 6 || v.id === elegida);
 
   return (
     <View style={{ gap: 22 }}>
+      {!!voces?.length && (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: -8 }}>
+          {GENEROS.filter(([g]) => voces.some((v) => v.genero === g)).map(([g, n]) => <Pastilla key={g} texto={n} activa={g === pestana} onPress={() => { setGenero(g); setTodas(false); }} />)}
+        </View>
+      )}
       <View style={x.lista}>
         {voces === null && <T c={C.gris} style={{ padding: 18 }}>Buscando las voces de tu teléfono…</T>}
         {voces?.length === 0 && <T c={C.gris} style={{ padding: 18 }}>Tu teléfono no tiene voces en español instaladas. Usaremos la predeterminada; puedes añadir más en los ajustes de voz del sistema.</T>}
@@ -79,7 +90,12 @@ export function ElegirVoz() {
           );
         })}
       </View>
-      {!!voces && voces.length > visibles.length && <Pastilla texto={`Ver las ${voces.length} voces`} activa={false} onPress={() => setTodas(true)} />}
+      {(EN_IPHONE_WEB || fallo) && (
+        <T s={15} c={fallo ? C.rojo : C.gris} accessibilityLiveRegion="polite" style={{ marginTop: -8 }}>
+          {fallo ? 'La voz no llegó a sonar. ' : '¿No se oye? '}{EN_IPHONE_WEB ? 'Quita el modo silencio del iPhone y sube el volumen mientras habla.' : 'Prueba otra voz o vuelve a tocarla.'}
+        </T>
+      )}
+      {delGenero.length > visibles.length && <Pastilla texto={`Ver las ${delGenero.length} voces`} activa={false} onPress={() => setTodas(true)} />}
       {([['Tono', TONOS, 'tono'], ['Ritmo', RITMOS, 'ritmo']] as const).map(([titulo, ops, campo]) => (
         <View key={campo} style={{ gap: 10 }}>
           <T s={17} p="m">{titulo}</T>
@@ -100,12 +116,22 @@ export function ElegirHora({ h, m, alCambiar }: { h: number; m: number; alCambia
       <Redondo icono={Minus} etiqueta={`Menos ${etiqueta}`} fondo={C.fondo} onPress={menos} />
     </View>
   );
-  const [hh, mm] = hora(h, m).split(':');
+  // Subir o bajar la hora no cambia de mañana a tarde: eso se elige con a. m. y p. m.
+  const tarde = h >= 12 ? 12 : 0;
   return (
+    <View style={x.reloj}>
     <View style={x.hora}>
-      {rueda('horas', hh, () => alCambiar((h + 23) % 24, m), () => alCambiar((h + 1) % 24, m))}
+      {rueda('horas', String(hora12(h)), () => alCambiar(tarde + ((h + 11) % 12), m), () => alCambiar(tarde + ((h + 1) % 12), m))}
       <T s={52} p="m" c={C.gris}>:</T>
-      {rueda('minutos', mm, () => alCambiar(h, (m + 55) % 60), () => alCambiar(h, (m + 5) % 60))}
+      {rueda('minutos', dos(m), () => alCambiar(h, (m + 55) % 60), () => alCambiar(h, (m + 5) % 60))}
+    </View>
+      <View style={{ flexDirection: 'row', gap: 6 }}>
+        {([['a. m.', 0], ['p. m.', 12]] as const).map(([n, base]) => (
+          <Tocable key={n} accessibilityRole="radio" accessibilityLabel={n} accessibilityState={{ checked: tarde === base }} onPress={() => alCambiar(base + (h % 12), m)} style={[x.periodo, tarde === base && { backgroundColor: C.tinta }]}>
+            <T s={18} p="m" c={tarde === base ? '#FFF' : C.tinta}>{n}</T>
+          </Tocable>
+        ))}
+      </View>
     </View>
   );
 }
@@ -119,6 +145,8 @@ const x = StyleSheet.create({
   voz: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 12, paddingRight: 18 },
   borde: { borderTopWidth: 1, borderTopColor: C.linea },
   play: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  hora: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18, backgroundColor: C.papel, borderRadius: 30, paddingVertical: 20 },
+  reloj: { alignItems: 'center', gap: 18, backgroundColor: C.papel, borderRadius: 30, paddingVertical: 20 },
+  hora: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 18 },
+  periodo: { minHeight: 48, minWidth: 104, borderRadius: 24, alignItems: 'center', justifyContent: 'center', backgroundColor: C.fondo },
   rueda: { alignItems: 'center', gap: 6, minWidth: 92 },
 });

@@ -1,14 +1,16 @@
 import { router } from 'expo-router';
-import { ArrowUpRight, Bell, Shuffle } from 'lucide-react-native';
+import { ArrowUpRight, Bell, Globe, Shuffle } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Anillo, Arte } from '@/components/arte';
-import { e, Escuchar, Pantalla, Redondo, T, Tocable } from '@/components/ui';
+import { BotonCancion } from '@/components/cancion';
+import { BotonEnlace, e, Escuchar, Pantalla, Redondo, T, Tocable } from '@/components/ui';
 import { restante, useAhora } from '@/lib/contador';
 import { claveDia, datoDelDia, datosDe, frase, tituloCorto, type Dato } from '@/lib/datos';
+import { diaEnLaWeb, suena } from '@/lib/enlaces';
 import { useEstado } from '@/lib/estado';
 import { diaLargo, iso, mayuscula } from '@/lib/fechas';
-import { sobreColor, TEMAS } from '@/lib/tema';
+import { C, TEMAS } from '@/lib/tema';
 
 export const abrirDato = (d: Dato) => router.push({ pathname: '/dato', params: { d: JSON.stringify(d) } });
 
@@ -32,12 +34,21 @@ export default function Hoy() {
   return (
     <Pantalla>
       <View style={x.cabeza}>
-        <T s={17} p="m">{mayuscula(diaLargo(ahora))}</T>
+        <View style={{ flex: 1 }}>
+          {!!estado.nombre && <T s={17} p="m" numberOfLines={1}>Hola, {estado.nombre}</T>}
+          <T s={estado.nombre ? 15 : 17} p={estado.nombre ? 'r' : 'm'} c={estado.nombre ? C.gris : C.tinta}>{mayuscula(diaLargo(ahora))}</T>
+        </View>
         <Redondo icono={Bell} etiqueta={hayNuevos ? 'Avisos recientes, hay nuevos' : 'Avisos recientes'} punto={hayNuevos} onPress={() => router.push('/recientes')} />
       </View>
       <T s={48} p="m" accessibilityRole="header" style={{ marginTop: 10, marginBottom: 20 }}>Un día{'\n'}como hoy</T>
 
       {dato && <Destacado dato={dato} alCambiar={() => setVuelta(vuelta + 1)} />}
+      {!dato && (
+        <Tocable onPress={() => router.push('/temas')} style={[e.tarjeta, { gap: 8 }]}>
+          <T s={21} p="m">Hoy no hay nada de tus temas</T>
+          <T s={16} c={C.gris}>Añade alguno más para tener un dato cada día.</T>
+        </Tocable>
+      )}
 
       {proximo && (
         <Tocable onPress={() => router.push({ pathname: '/contador', params: { id: proximo.id } })} style={[e.tarjeta, e.fila, { gap: 16, marginTop: 12, padding: 16 }]}>
@@ -58,6 +69,7 @@ export default function Hoy() {
           </View>
         </>
       )}
+      <BotonEnlace texto="Más de este día en la web" icono={Globe} url={diaEnLaWeb(claveDia(hoy))} fondo={C.papel} color={C.tinta} style={{ marginTop: 12 }} />
     </Pantalla>
   );
 }
@@ -75,6 +87,7 @@ function Destacado({ dato, alCambiar }: { dato: Dato; alCambiar: () => void }) {
         <Redondo icono={Shuffle} etiqueta="Otro dato al azar" onPress={alCambiar} />
         <Redondo icono={ArrowUpRight} etiqueta="Saber más" onPress={() => abrirDato(dato)} />
       </View>
+      {suena(dato) && <BotonCancion dato={dato} style={{ marginTop: 10 }} />}
     </View>
   );
 }
@@ -84,7 +97,7 @@ function Apilada({ dato, primera, ultima }: { dato: Dato; primera: boolean; ulti
   return (
     <Tocable accessibilityLabel={`${t.nombre}. ${frase(dato)}`} onPress={() => abrirDato(dato)}
       style={[x.apilada, { backgroundColor: t.color, marginTop: primera ? 0 : -30, paddingBottom: ultima ? 18 : 46 }]}>
-      <View style={[x.miniArte, { backgroundColor: sobreColor(t.color) === '#FFFFFF' ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.45)' }]}><Arte tema={dato.tema} s={34} /></View>
+      <View style={[x.miniArte, { backgroundColor: t.sobre === '#FFFFFF' ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.45)' }]}><Arte tema={dato.tema} s={34} /></View>
       <View style={{ flex: 1 }}>
         <T s={14} c={t.sobre}>{t.nombre}, {dato.anio}</T>
         <T s={19} p="m" c={t.sobre} numberOfLines={2}>{tituloCorto(dato)}</T>
